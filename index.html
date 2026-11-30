@@ -74,12 +74,12 @@ body{font-family:'Segoe UI',Arial,sans-serif;background:#f0f4f0;color:#222}
   #mapaReal { width:100% !important; height:260mm !important; }
 }
 </style>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 <style>
 #mapaReal{height:82vh;border-radius:10px;overflow:hidden;border:1.5px solid #c8e6c9}
 .leyendaMapa{display:flex;gap:14px;flex-wrap:wrap;padding:10px 14px;background:#fff;
@@ -760,6 +760,25 @@ const SUPABASE_URL = "https://aljgksevggwtfndqxoiy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_IEGX-ej9_w-tksybzT2Vfw_riE98P7m";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// Escapa texto (del Excel) antes de meterlo en HTML
+function escP(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// Las escrituras en Supabase requieren sesión de admin/supervisor de LM Maíz
+// (la base lo exige por RLS). Esta app usa la sesión iniciada en LM Maíz.
+async function verificarAdminSupabase(){
+  const { data } = await sb.auth.getSession();
+  if (!data || !data.session){
+    logSupabase('❌ No hay sesión iniciada. Entrá primero al panel de administración de LM Maíz (admin.html) con tu cuenta de admin y volvé a intentar.');
+    return false;
+  }
+  const { data: op } = await sb.from('lm_operarios').select('rol, activo').eq('id', data.session.user.id).maybeSingle();
+  if (!op || !op.activo || !['admin','supervisor'].includes(op.rol)){
+    logSupabase('❌ Tu cuenta no tiene rol de admin/supervisor: no puede cargar proyectos, familias ni mapas.');
+    return false;
+  }
+  return true;
+}
+
 function logSupabase(msg){
   const box = document.getElementById('supabaseLog');
   box.style.display = 'block';
@@ -771,6 +790,7 @@ function logSupabase(msg){
 // Se dispara sola apenas se procesa un Hand-Off, y también queda
 // disponible a mano por si hace falta reintentar.
 async function subirASupabase(){
+  if (!(await verificarAdminSupabase())) return;
   const campana = document.getElementById('excelCampana').value.trim();
   const box = document.getElementById('supabaseLog');
   box.textContent = '';
@@ -849,6 +869,7 @@ async function subirASupabase(){
 // esta página, para que el dashboard pueda reconstruir el esquema
 // exactamente igual — no hace falta re-tipear nada del otro lado.
 async function subirConfigEsquemaASupabase(){
+  if (!(await verificarAdminSupabase())) return;
   const campana = document.getElementById('excelCampana').value.trim();
   if (!campana){ logSupabase('❌ Falta el código de campaña.'); return; }
 
@@ -882,6 +903,7 @@ function anilloAWkt(geometry){
 }
 
 async function subirMapaRealASupabase(){
+  if (!(await verificarAdminSupabase())) return;
   const campana = document.getElementById('excelCampana').value.trim();
   const box = document.getElementById('supabaseLog');
   box.textContent = '';
@@ -1084,7 +1106,7 @@ function renderBloqueHtmlExcel(bloque, idxBloque){
           divs += `<div class="sc" style="grid-column:${colCursor}/${colCursor+1};grid-row:${gridRowIdx}/${gridRowIdx+1};background:#b39ddb;color:#311b92;">CH</div>`;
         } else {
           const textColor = cell.color === '#2e7d32' ? 'white' : '#1b5e20';
-          divs += `<div class="sc" style="grid-column:${colCursor}/${colCursor+1};grid-row:${gridRowIdx}/${gridRowIdx+1};background:${cell.color};color:${textColor};" title="${cell.matid}|S${cell.numero}|${cell.linea}"><span>${cell.numero}</span></div>`;
+          divs += `<div class="sc" style="grid-column:${colCursor}/${colCursor+1};grid-row:${gridRowIdx}/${gridRowIdx+1};background:${cell.color};color:${textColor};" title="${escP(cell.matid)}|S${cell.numero}|${escP(cell.linea)}"><span>${cell.numero}</span></div>`;
         }
         colCursor++;
       }
@@ -1111,8 +1133,8 @@ function renderBloqueHtmlExcel(bloque, idxBloque){
   const proyectosLabel = bloque.map(t=>t.proyecto).join(' · ');
 
   return `<div class="bloque">
-<div class="bh"><span class="eb" style="background:#0d3f13;">🔷 Bloque ${idxBloque+1}</span><span class="eb">${eventoLabel}</span><span class="bp">${proyectosLabel}</span></div>
-<div class="bt"><div style="width:18px;flex-shrink:0;"></div>${bloque.map((t,i)=>`${i>0?'<div style="width:18px;flex-shrink:0;"></div>':''}<div class="tw" style="width:${t.ancho*30}px;flex-shrink:0;overflow:hidden;"><div class="tt" style="width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;">${t.proyecto}<br><span class="tl">${t.matidPrincipal}</span></div></div>`).join('')}<div style="width:18px;flex-shrink:0;"></div></div>
+<div class="bh"><span class="eb" style="background:#0d3f13;">🔷 Bloque ${idxBloque+1}</span><span class="eb">${escP(eventoLabel)}</span><span class="bp">${escP(proyectosLabel)}</span></div>
+<div class="bt"><div style="width:18px;flex-shrink:0;"></div>${bloque.map((t,i)=>`${i>0?'<div style="width:18px;flex-shrink:0;"></div>':''}<div class="tw" style="width:${t.ancho*30}px;flex-shrink:0;overflow:hidden;"><div class="tt" style="width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;">${escP(t.proyecto)}<br><span class="tl">${escP(t.matidPrincipal)}</span></div></div>`).join('')}<div style="width:18px;flex-shrink:0;"></div></div>
 <div class="tg" style="display:grid;grid-template-columns:${gridCols};grid-template-rows:${gridRows};gap:1px;background:#9e9e9e;border:2px solid #444;">${divs}</div>
 </div>`;
 }
