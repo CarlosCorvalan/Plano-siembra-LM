@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plano-siembra-v2';
+const CACHE_NAME = 'plano-siembra-v3';
 const APP_SHELL = [
   './',
   './index.html',

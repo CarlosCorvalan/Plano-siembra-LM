@@ -1543,24 +1543,28 @@ function descargarSobresExcel(){
   XLSX.writeFile(wb, 'campana_sobres.xlsx');
 }
 
-function generarQrDataUrl(texto, tamañoPx){
-  const qr = qrcode(0, 'M'); // typeNumber 0 = auto, nivel M
+// QR dibujado como vector (rectangulos) dentro del PDF: queda nitido en
+// cualquier impresora. Antes era una imagen PNG chica que el visor/impresora
+// suavizaba y el QR salia borroso, sin leerse en el campo.
+function dibujarQrVector(doc, texto, x, y, size){
+  const qr = qrcode(0, 'M'); // typeNumber 0 = auto, nivel M (tolera suciedad)
   qr.addData(texto);
   qr.make();
-  const modCount = qr.getModuleCount();
-  const canvas = document.createElement('canvas');
-  canvas.width = tamañoPx; canvas.height = tamañoPx;
-  const ctx = canvas.getContext('2d');
-  const escala = tamañoPx / modCount;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0,0,tamañoPx,tamañoPx);
-  ctx.fillStyle = '#000';
-  for(let r=0;r<modCount;r++){
-    for(let c=0;c<modCount;c++){
-      if(qr.isDark(r,c)) ctx.fillRect(c*escala, r*escala, escala, escala);
+  const n = qr.getModuleCount();
+  const m = size / n;
+  doc.setFillColor(255,255,255);
+  doc.rect(x - 1.5, y - 1.5, size + 3, size + 3, 'F'); // zona blanca alrededor
+  doc.setFillColor(0,0,0);
+  for(let r=0;r<n;r++){
+    let c=0;
+    while(c<n){
+      if(!qr.isDark(r,c)){ c++; continue; }
+      let c2=c; while(c2<n && qr.isDark(r,c2)) c2++;
+      // un poco de solape para que no queden lineas finas entre modulos
+      doc.rect(x + c*m, y + r*m, (c2-c)*m + 0.02, m + 0.02, 'F');
+      c=c2;
     }
   }
-  return canvas.toDataURL('image/png');
 }
 
 function descargarMarbetesPDF(tag){
@@ -1595,14 +1599,13 @@ function descargarMarbetesPDF(tag){
     // escáner de la app sigue funcionando igual. Los QR se leen bien
     // en cualquier rotación, no hace falta girarlo.
     const qrTexto = `https://carloscorvalan.github.io/LM-MAIZ/info.html?p=${encodeURIComponent(fila.Proyecto)}&m=${encodeURIComponent(fila.MATID)}`;
-    const qrDataUrl = generarQrDataUrl(qrTexto, 120);
     const qrSize = ANCHO_LANE - 4;
     const LABEL_H = 15; // mm reservados arriba del QR para proyecto + entrada
 
     // bloque proyecto / entrada / QR: se imprime DOS veces, una arriba
     // (despues del orificio) y otra abajo del todo
     function bloqueProyecto(qrY){
-      doc.addImage(qrDataUrl, 'PNG', x0 + 2, qrY, qrSize, qrSize);
+      dibujarQrVector(doc, qrTexto, x0 + 2, qrY, qrSize);
       doc.setFont(undefined,'bold');
       doc.setFontSize(12);
       doc.text(String(fila.Proyecto), x0 + ANCHO_LANE/2, qrY - LABEL_H + 5, {angle:0, align:'center'});
